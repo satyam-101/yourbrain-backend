@@ -1,9 +1,12 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import { compare, hash } from "bcrypt";
-import { UserModel } from "./db.js";
+import { ContentModel, LinkModel, UserModel } from "./db.js";
 import { JWT_SECRET } from "./config.js";
-import type { ObjectId } from "mongoose";
+import type { Types } from "mongoose";
+import { userAuth, type request } from "./middleware.js";
+import { random } from "./random.js";
+
 
 const app = express();
 app.use(express.json());
@@ -30,51 +33,135 @@ app.post("/api/v1/signup",async (req,res)=>{
 })
 
 app.post("/api/v1/sigin",async(req,res)=>{
-    const username:string = req.body.username;
-    const password:string = req.body.password;
-    const user = await UserModel.findOne({
+    const { username , password} = req.body;
+    const user:{"_id":Types.ObjectId;
+        "username" : string;
+        "password" : string
+    } | null = await UserModel.findOne({
         username,
     })
     if(!user){
-        res.json({
+        res.status(403).json({
             message:"user does not exists"
         })
+    }else{
+        const comparison = await compare(password,user.password);
+        if(comparison && user){
+            const token = jwt.sign({
+                id : user._id
+            },JWT_SECRET)
+            res.json({
+                token
+            })    
+        }else{
+            res.status(403).json({
+                message:"incorrect creds"
+            })
+        }
     }
-    const comparison = await compare(password,user.password as string);
-    if(comparison){
-        const token = jwt.sign({
-            id : user._id
-        },JWT_SECRET)
+})
+
+app.post("/api/v1/content",userAuth,async(req:request,res)=>{
+    const {link,type,title,tags} = req.body;
+    await ContentModel.create({
+        link,
+        type,
+        title,
+        tags,
+        userId:req.userId
+    })
+    res.json({
+        message:"content added"
+    })
+})
+
+app.get("/api/v1/content",userAuth,async (req:request,res)=>{
+    const userId = req.userId;
+    const content = await ContentModel.find({
+        userId
+    }).populate("userId","username")
+
+    res.json({
+        content
+    })
+})
+
+app.delete("/api/v1/content",userAuth,async(req:request,res)=>{
+    const contentId = req.body.contentId;
+    const result=await ContentModel.deleteOne({
+        _id:contentId,
+        userId:req.userId
+    })
+    if(result.deletedCount===1){
         res.json({
-            token
-        })    
+        message:"deleted document"
+        })
     }else{
         res.json({
-            message:"incorrect creds"
+            message:"trying to delete documnet which does not belong to you"
         })
     }
+})
+
+app.post("/api/v1/brain/share",userAuth,async(req:request,res)=>{
+    const {share} = req.body;
+    if(share){
+        const existingLink = await LinkModel.findOne({
+            userId:req.userId
+        })
+        if(existingLink){
+            res.json({
+                hash:existingLink.hash
+            })
+            return
+        }
+        const hash = random(10);
+        await LinkModel.create({
+            hash,
+            userId:req.userId
+        })
+        res.json({
+            hash
+        })
+    }else{
+        await LinkModel.deleteOne({
+            userId:req.userId
+        })
+        res.json({
+        message:"Removed link"
+    })
+    }
     
-    
 })
 
-app.post("/api/v1/content",(req,res)=>{
-    
-})
+app.get("/api/v1/brain/:shareLink",async (req,res)=>{
+    const hash = req.params.shareLink
+    const link = await LinkModel.findOne({
+        hash
+    })
+    if(!link){
+        res.json({
+            message:"sorry incorrect"
+        })
+        return;
+    }
 
-app.get("/api/v1/content",(req,res)=>{
-    
-})
-
-app.delete("api/v1/content",(req,res)=>{
-
-})
-
-app.post("/api/v1/brain/share",(req,res)=>{
-
-})
-
-app.get("/api/v1/brain/:shareLink",(req,res)=>{
-
+    const content = await ContentModel.find({
+        userId:link.userId
+    })
+    const user = await UserModel.findOne({
+        _id:link.userId
+    })
+    if(!user){
+        res.json({
+            message:"user not found"
+        })
+        return
+    }
+    res.json({
+        username:user.username,
+        content :content
+    })
 })
 
 app.listen(3000);

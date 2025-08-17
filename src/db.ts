@@ -11,11 +11,11 @@ const UserSchema = new  Schema({
 })
 
 const ContentSchema = new Schema({
-    link : String,
-    type : String,
-    title : String,
+    link : {type:String,required:true},
+    type : {type:String,required:true},
+    title : {type:String,required:true},
     tags : [{type : Types.ObjectId, ref : "Tags"}],
-    userId : {type : Types.ObjectId, ref:"User"}
+    userId : {type : Types.ObjectId, ref:"User",required:true}
 }) 
 
 const TagsSchema = new Schema({
